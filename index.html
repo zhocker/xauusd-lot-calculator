@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>XAUUSD Lot Calculator (Risk % + TP)</title>
   <style>
-    :root { --bg:#0b1020; --card:#121a33; --text:#e7ecff; --muted:#a9b3d6; --line:#233058; --good:#53f3a6; --bad:#ff6b6b; }
+    :root { --card:#121a33; --text:#e7ecff; --muted:#a9b3d6; --line:#233058; --good:#53f3a6; --bad:#ff6b6b; }
     *{box-sizing:border-box;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial}
     body{margin:0;background:linear-gradient(180deg,#070b18,#0b1020);color:var(--text);padding:24px}
     .wrap{max-width:920px;margin:0 auto;display:grid;gap:16px}
@@ -87,8 +87,10 @@
       <div class="btns">
         <button id="calcBtn">คำนวณ Lot</button>
         <button id="swapBtn" title="สลับ Entry/SL">สลับ Entry / SL</button>
+        <button id="resetBtn" title="ล้างค่าที่บันทึกไว้">Reset (ล้างค่า)</button>
         <span class="pill" id="directionPill">Direction: -</span>
         <span class="pill" id="rrPill">RR: -</span>
+        <span class="pill" id="savePill">Saved</span>
       </div>
 
       <div class="err" id="err"></div>
@@ -142,12 +144,7 @@
       </div>
 
       <div class="note">
-        สูตร (ตามเงื่อนไขที่ให้มา):<br/>
-        <span class="mono">risk$ = capital * (riskPct/100)</span><br/>
-        <span class="mono">slDistance = |entry - stop|</span><br/>
-        เพราะ <span class="mono">0.01 lot</span> ต่อ <span class="mono">1 USD move</span> ได้/เสีย <span class="mono">1 USD</span> ⇒ ต่อ <span class="mono">1 USD move</span> ค่า P/L = <span class="mono">(lot / 0.01) = lot*100</span><br/>
-        ดังนั้น <span class="mono">loss_at_SL = slDistance * lot * 100</span> ⇒ <span class="mono">lot = risk$ / (slDistance*100)</span><br/>
-        และถ้ามี TP: <span class="mono">profit$ = |tp-entry| * lot * 100</span>, <span class="mono">profit% = (profit$/capital)*100</span>, <span class="mono">RR = |tp-entry| / slDistance</span>
+        บันทึกค่า: ใช้ <span class="mono">localStorage</span> (ทำงานเหมือนเก็บในเบราว์เซอร์ ถาวรกว่า cookie)
       </div>
     </div>
   </div>
@@ -155,6 +152,56 @@
   <script>
     const $ = (id) => document.getElementById(id);
 
+    // ===== Persist (localStorage) =====
+    const STORE_KEY = "xauusd_lot_calc_v1";
+    const FIELDS = ["capital","riskPct","lotStep","entry","stop","tp"];
+
+    function loadSaved(){
+      try{
+        const raw = localStorage.getItem(STORE_KEY);
+        if(!raw) return;
+        const data = JSON.parse(raw);
+        FIELDS.forEach(k => {
+          if (data[k] !== undefined && $(k)) $(k).value = data[k];
+        });
+      }catch(e){}
+    }
+
+    function saveNow(){
+      const data = {};
+      FIELDS.forEach(k => data[k] = $(k).value);
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch(e) {}
+      flashSaved();
+    }
+
+    let saveTimer = null;
+    function scheduleSave(){
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(saveNow, 150); // debounce
+    }
+
+    function resetSaved(){
+      try { localStorage.removeItem(STORE_KEY); } catch(e) {}
+      // clear UI values
+      ["entry","stop","tp"].forEach(k => $(k).value = "");
+      $("capital").value = "1000";
+      $("riskPct").value = "1";
+      $("lotStep").value = "0.01";
+      calc(); // refresh
+      flashSaved(true);
+    }
+
+    function flashSaved(isReset=false){
+      const pill = $("savePill");
+      pill.textContent = isReset ? "Reset" : "Saved";
+      pill.className = "pill " + (isReset ? "bad" : "good");
+      setTimeout(() => {
+        pill.textContent = "Saved";
+        pill.className = "pill";
+      }, 700);
+    }
+
+    // ===== Calculator =====
     function fmt(n, d=2){
       if (!isFinite(n)) return "-";
       return Number(n).toLocaleString(undefined, {minimumFractionDigits:d, maximumFractionDigits:d});
@@ -197,7 +244,13 @@
       if (!(capital > 0)) return showErr("ทุนต้องมากกว่า 0");
       if (!(riskPct > 0)) return showErr("ความเสี่ยง (%) ต้องมากกว่า 0");
       if (!(lotStep > 0)) return showErr("Lot step ต้องมากกว่า 0");
-      if (!isFinite(entry) || !isFinite(stop)) return showErr("กรุณากรอก Entry และ Stop Loss ให้ครบ");
+      if (!isFinite(entry) || !isFinite(stop)) {
+        // clear output if not ready
+        setText("riskAmt","-"); setText("slDistance","-"); setText("lotRaw","-"); setText("lotRounded","-");
+        setText("lossRounded","-"); setText("lossPct","-"); resetTPOutputs();
+        const pill = $("directionPill"); pill.textContent="Direction: -"; pill.className="pill";
+        return;
+      }
 
       const dir = entry > stop ? "BUY" : entry < stop ? "SELL" : "—";
       const pill = $("directionPill");
@@ -209,11 +262,10 @@
 
       if (!(slDistance > 0)) return showErr("Entry กับ Stop Loss ต้องไม่เท่ากัน");
 
-      // Given: 0.01 lot -> $1 per $1 move
-      // => P/L per $1 move = lot/0.01 = lot*100
+      // 0.01 lot => $1 per $1 move => P/L per $1 move = lot*100
       const lot = riskAmt / (slDistance * 100);
 
-      // round DOWN to step to not exceed risk (conservative)
+      // conservative: round DOWN to step (so not exceed risk)
       const step = lotStep;
       const lotRounded = Math.floor(lot / step) * step;
 
@@ -227,7 +279,6 @@
       setText("lossRounded", fmt(lossRounded, 2));
       setText("lossPct", fmt(lossPct, 2) + " %");
 
-      // TP section
       if (!isFinite(tp)) {
         resetTPOutputs();
         return;
@@ -236,8 +287,6 @@
       const tpDistance = Math.abs(tp - entry);
       const profitUsd = tpDistance * lotRounded * 100;
       const profitPct = (profitUsd / capital) * 100;
-
-      // RR based on distances (independent of lot)
       const rr = tpDistance / slDistance;
 
       setText("tpDistance", fmt(tpDistance, 2));
@@ -250,21 +299,29 @@
       rrPill.className = "pill " + (rr >= 2 ? "good" : rr < 1 ? "bad" : "");
     }
 
-    $("calcBtn").addEventListener("click", calc);
+    // ===== Events =====
+    $("calcBtn").addEventListener("click", () => { calc(); saveNow(); });
+
     $("swapBtn").addEventListener("click", () => {
       const a = $("entry").value;
       $("entry").value = $("stop").value;
       $("stop").value = a;
       calc();
+      saveNow();
     });
 
-    // Auto-calc on input
-    ["capital","riskPct","lotStep","entry","stop","tp"].forEach(id => {
+    $("resetBtn").addEventListener("click", resetSaved);
+
+    FIELDS.forEach(id => {
       $(id).addEventListener("input", () => {
-        const e = $("entry").value, s = $("stop").value;
-        if (e !== "" && s !== "") calc();
+        calc();
+        scheduleSave();
       });
     });
+
+    // init
+    loadSaved();
+    calc();
   </script>
 </body>
 </html>
