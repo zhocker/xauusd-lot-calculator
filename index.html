@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>XAUUSD Lot Calculator (Risk % + TP)</title>
+  <style>
+    :root { --bg:#0b1020; --card:#121a33; --text:#e7ecff; --muted:#a9b3d6; --line:#233058; --good:#53f3a6; --bad:#ff6b6b; }
+    *{box-sizing:border-box;font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial}
+    body{margin:0;background:linear-gradient(180deg,#070b18,#0b1020);color:var(--text);padding:24px}
+    .wrap{max-width:920px;margin:0 auto;display:grid;gap:16px}
+    .card{background:rgba(18,26,51,.92);border:1px solid var(--line);border-radius:16px;padding:16px 16px 18px}
+    h1{margin:0 0 6px;font-size:20px}
+    .sub{color:var(--muted);font-size:13px;line-height:1.4}
+    .grid{display:grid;gap:12px}
+    @media (min-width:820px){ .grid{grid-template-columns:1fr 1fr 1fr} }
+    label{display:block;font-size:12px;color:var(--muted);margin:0 0 6px}
+    input{
+      width:100%; padding:10px 12px; border-radius:12px;
+      border:1px solid var(--line); background:#0b1433; color:var(--text);
+      outline:none;
+    }
+    input:focus{border-color:#5f7dff; box-shadow:0 0 0 3px rgba(95,125,255,.18)}
+    .row{display:grid;gap:12px}
+    @media (min-width:820px){ .row{grid-template-columns:1fr 1fr 1fr} }
+    .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center}
+    button{
+      padding:10px 12px;border-radius:12px;border:1px solid var(--line);
+      background:#162455;color:var(--text);cursor:pointer
+    }
+    button:hover{filter:brightness(1.08)}
+    .pill{display:inline-flex;gap:8px;align-items:center;padding:6px 10px;border-radius:999px;border:1px solid var(--line);background:#0b1433;color:var(--muted);font-size:12px}
+    .kpi{display:grid;gap:10px}
+    @media (min-width:820px){ .kpi{grid-template-columns:1fr 1fr} }
+    .kpi .box{border:1px solid var(--line);background:#0b1433;border-radius:14px;padding:12px}
+    .kpi .t{color:var(--muted);font-size:12px}
+    .kpi .v{font-size:18px;margin-top:4px}
+    .good{color:var(--good)} .bad{color:var(--bad)}
+    .note{color:var(--muted);font-size:12px;line-height:1.5;margin-top:10px}
+    .err{color:var(--bad);font-size:12px;margin-top:8px;display:none}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>XAUUSD Lot Calculator (Risk % + TP)</h1>
+      <div class="sub">
+        กติกา: ใส่ <b>Entry</b> และ <b>Stop Loss</b> → ถ้า Entry &gt; SL = <b>Buy</b>, ถ้า Entry &lt; SL = <b>Sell</b><br/>
+        สมมติค่า P/L: <span class="mono">0.01 lot</span> เมื่อราคาทองขยับ <span class="mono">1.00 USD</span> → P/L = <span class="mono">1 USD</span><br/>
+        ใส่ <b>Take Profit</b> เพื่อคำนวณกำไร (USD), กำไร (% ของทุน), และ Risk:Reward
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <div>
+          <label>ทุน (Account Balance) USD</label>
+          <input id="capital" type="number" inputmode="decimal" step="0.01" value="1000" />
+        </div>
+        <div>
+          <label>ความเสี่ยง (%)</label>
+          <input id="riskPct" type="number" inputmode="decimal" step="0.01" value="1" />
+        </div>
+        <div>
+          <label>Lot step (ปัดเป็นขั้นต่ำ)</label>
+          <input id="lotStep" type="number" inputmode="decimal" step="0.01" value="0.01" />
+        </div>
+      </div>
+
+      <div class="grid" style="margin-top:12px">
+        <div>
+          <label>Entry Price (XAUUSD)</label>
+          <input id="entry" type="number" inputmode="decimal" step="0.01" placeholder="เช่น 2035.50" />
+        </div>
+        <div>
+          <label>Stop Loss Price (XAUUSD)</label>
+          <input id="stop" type="number" inputmode="decimal" step="0.01" placeholder="เช่น 2029.00" />
+        </div>
+        <div>
+          <label>Take Profit Price (XAUUSD)</label>
+          <input id="tp" type="number" inputmode="decimal" step="0.01" placeholder="เช่น 2050.00" />
+        </div>
+      </div>
+
+      <div class="btns">
+        <button id="calcBtn">คำนวณ Lot</button>
+        <button id="swapBtn" title="สลับ Entry/SL">สลับ Entry / SL</button>
+        <span class="pill" id="directionPill">Direction: -</span>
+        <span class="pill" id="rrPill">RR: -</span>
+      </div>
+
+      <div class="err" id="err"></div>
+    </div>
+
+    <div class="card">
+      <div class="kpi">
+        <div class="box">
+          <div class="t">Risk Amount (USD)</div>
+          <div class="v mono" id="riskAmt">-</div>
+        </div>
+        <div class="box">
+          <div class="t">SL Distance |Entry - SL| (USD)</div>
+          <div class="v mono" id="slDistance">-</div>
+        </div>
+        <div class="box">
+          <div class="t">Lot (คำนวณได้)</div>
+          <div class="v mono" id="lotRaw">-</div>
+        </div>
+        <div class="box">
+          <div class="t">Lot (ปัดตาม step)</div>
+          <div class="v mono" id="lotRounded">-</div>
+        </div>
+
+        <div class="box">
+          <div class="t">Loss @ SL หลังปัด Lot (USD)</div>
+          <div class="v mono" id="lossRounded">-</div>
+        </div>
+        <div class="box">
+          <div class="t">Loss @ SL (% ของทุน)</div>
+          <div class="v mono" id="lossPct">-</div>
+        </div>
+
+        <div class="box">
+          <div class="t">TP Distance |TP - Entry| (USD)</div>
+          <div class="v mono" id="tpDistance">-</div>
+        </div>
+        <div class="box">
+          <div class="t">Expected Profit @ TP (USD)</div>
+          <div class="v mono" id="profitUsd">-</div>
+        </div>
+
+        <div class="box">
+          <div class="t">Expected Profit @ TP (% ของทุน)</div>
+          <div class="v mono" id="profitPct">-</div>
+        </div>
+        <div class="box">
+          <div class="t">Risk : Reward</div>
+          <div class="v mono" id="rr">-</div>
+        </div>
+      </div>
+
+      <div class="note">
+        สูตร (ตามเงื่อนไขที่ให้มา):<br/>
+        <span class="mono">risk$ = capital * (riskPct/100)</span><br/>
+        <span class="mono">slDistance = |entry - stop|</span><br/>
+        เพราะ <span class="mono">0.01 lot</span> ต่อ <span class="mono">1 USD move</span> ได้/เสีย <span class="mono">1 USD</span> ⇒ ต่อ <span class="mono">1 USD move</span> ค่า P/L = <span class="mono">(lot / 0.01) = lot*100</span><br/>
+        ดังนั้น <span class="mono">loss_at_SL = slDistance * lot * 100</span> ⇒ <span class="mono">lot = risk$ / (slDistance*100)</span><br/>
+        และถ้ามี TP: <span class="mono">profit$ = |tp-entry| * lot * 100</span>, <span class="mono">profit% = (profit$/capital)*100</span>, <span class="mono">RR = |tp-entry| / slDistance</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function fmt(n, d=2){
+      if (!isFinite(n)) return "-";
+      return Number(n).toLocaleString(undefined, {minimumFractionDigits:d, maximumFractionDigits:d});
+    }
+
+    function showErr(msg){
+      const el = $("err");
+      if(!msg){
+        el.style.display = "none";
+        el.textContent = "";
+        return;
+      }
+      el.style.display = "block";
+      el.textContent = msg;
+    }
+
+    function setText(id, val){ $(id).textContent = val; }
+
+    function resetTPOutputs(){
+      setText("tpDistance", "-");
+      setText("profitUsd", "-");
+      setText("profitPct", "-");
+      setText("rr", "-");
+      const rrPill = $("rrPill");
+      rrPill.textContent = "RR: -";
+      rrPill.className = "pill";
+    }
+
+    function calc(){
+      showErr("");
+
+      const capital = Number($("capital").value);
+      const riskPct = Number($("riskPct").value);
+      const lotStep = Number($("lotStep").value);
+      const entry = Number($("entry").value);
+      const stop = Number($("stop").value);
+      const tpVal = $("tp").value;
+      const tp = tpVal === "" ? NaN : Number(tpVal);
+
+      if (!(capital > 0)) return showErr("ทุนต้องมากกว่า 0");
+      if (!(riskPct > 0)) return showErr("ความเสี่ยง (%) ต้องมากกว่า 0");
+      if (!(lotStep > 0)) return showErr("Lot step ต้องมากกว่า 0");
+      if (!isFinite(entry) || !isFinite(stop)) return showErr("กรุณากรอก Entry และ Stop Loss ให้ครบ");
+
+      const dir = entry > stop ? "BUY" : entry < stop ? "SELL" : "—";
+      const pill = $("directionPill");
+      pill.textContent = "Direction: " + dir;
+      pill.className = "pill " + (dir === "BUY" ? "good" : dir === "SELL" ? "bad" : "");
+
+      const riskAmt = capital * (riskPct / 100);
+      const slDistance = Math.abs(entry - stop);
+
+      if (!(slDistance > 0)) return showErr("Entry กับ Stop Loss ต้องไม่เท่ากัน");
+
+      // Given: 0.01 lot -> $1 per $1 move
+      // => P/L per $1 move = lot/0.01 = lot*100
+      const lot = riskAmt / (slDistance * 100);
+
+      // round DOWN to step to not exceed risk (conservative)
+      const step = lotStep;
+      const lotRounded = Math.floor(lot / step) * step;
+
+      const lossRounded = slDistance * lotRounded * 100;
+      const lossPct = (lossRounded / capital) * 100;
+
+      setText("riskAmt", fmt(riskAmt, 2));
+      setText("slDistance", fmt(slDistance, 2));
+      setText("lotRaw", fmt(lot, 4));
+      setText("lotRounded", fmt(lotRounded, 2));
+      setText("lossRounded", fmt(lossRounded, 2));
+      setText("lossPct", fmt(lossPct, 2) + " %");
+
+      // TP section
+      if (!isFinite(tp)) {
+        resetTPOutputs();
+        return;
+      }
+
+      const tpDistance = Math.abs(tp - entry);
+      const profitUsd = tpDistance * lotRounded * 100;
+      const profitPct = (profitUsd / capital) * 100;
+
+      // RR based on distances (independent of lot)
+      const rr = tpDistance / slDistance;
+
+      setText("tpDistance", fmt(tpDistance, 2));
+      setText("profitUsd", fmt(profitUsd, 2));
+      setText("profitPct", fmt(profitPct, 2) + " %");
+      setText("rr", "1 : " + rr.toFixed(2));
+
+      const rrPill = $("rrPill");
+      rrPill.textContent = "RR: 1:" + rr.toFixed(2);
+      rrPill.className = "pill " + (rr >= 2 ? "good" : rr < 1 ? "bad" : "");
+    }
+
+    $("calcBtn").addEventListener("click", calc);
+    $("swapBtn").addEventListener("click", () => {
+      const a = $("entry").value;
+      $("entry").value = $("stop").value;
+      $("stop").value = a;
+      calc();
+    });
+
+    // Auto-calc on input
+    ["capital","riskPct","lotStep","entry","stop","tp"].forEach(id => {
+      $(id).addEventListener("input", () => {
+        const e = $("entry").value, s = $("stop").value;
+        if (e !== "" && s !== "") calc();
+      });
+    });
+  </script>
+</body>
+</html>
